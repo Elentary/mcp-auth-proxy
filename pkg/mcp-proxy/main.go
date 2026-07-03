@@ -73,6 +73,7 @@ func Run(
 	noProviderAutoSelect bool,
 	password string,
 	passwordHash string,
+	trustedHTTPRedirectHostSuffixes []string,
 	trustedProxy []string,
 	proxyHeaders []string,
 	proxyBearerToken string,
@@ -297,7 +298,7 @@ func Run(
 	if err != nil {
 		return fmt.Errorf("failed to create auth router: %w", err)
 	}
-	idpRouter, err := idp.NewIDPRouter(repo, privKey, logger, externalURL, secret, authRouter)
+	idpRouter, err := idp.NewIDPRouter(repo, privKey, logger, externalURL, secret, authRouter, trustedHTTPRedirectHostSuffixes)
 	if err != nil {
 		return fmt.Errorf("failed to create IDP router: %w", err)
 	}

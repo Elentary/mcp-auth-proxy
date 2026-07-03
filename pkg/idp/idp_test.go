@@ -2,6 +2,7 @@ package idp
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -72,7 +73,7 @@ func setupTestServer(t *testing.T) (*httptest.Server, repository.Repository, str
 	require.NoError(t, err)
 
 	logger, _ := zap.NewDevelopment()
-	idpRouter, err := NewIDPRouter(repo, privKey, logger, "http://localhost:8080", secret[:], authRouter)
+	idpRouter, err := NewIDPRouter(repo, privKey, logger, "http://localhost:8080", secret[:], authRouter, nil)
 	require.NoError(t, err)
 
 	idpRouter.SetupRoutes(router)
@@ -639,4 +640,53 @@ func TestAccessTokenPreservesUserIdentity(t *testing.T) {
 	require.True(t, ok, "userinfo claim should be present")
 	require.Equal(t, "test-user@example.com", userinfo["email"])
 	require.Equal(t, "Test User", userinfo["name"])
+}
+
+func TestRedirectURLSecurityChecker(t *testing.T) {
+	checker := newRedirectURLSecurityChecker([]string{"coder-kansas-gimel-p2p.avride.ai", ".internal.example.com"})
+
+	cases := []struct {
+		name        string
+		redirectURI string
+		want        bool
+	}{
+		{
+			name:        "https is always allowed",
+			redirectURI: "https://ws-amareelez--handy.coder-kansas-gimel-p2p.avride.ai/callback",
+			want:        true,
+		},
+		{
+			name:        "localhost http is allowed",
+			redirectURI: "http://localhost:42605/callback",
+			want:        true,
+		},
+		{
+			name:        "trusted suffix http is allowed",
+			redirectURI: "http://ws-amareelez--handy.coder-kansas-gimel-p2p.avride.ai:42605/callback",
+			want:        true,
+		},
+		{
+			name:        "exact trusted host is allowed",
+			redirectURI: "http://internal.example.com/callback",
+			want:        true,
+		},
+		{
+			name:        "untrusted http host is rejected",
+			redirectURI: "http://example.com/callback",
+			want:        false,
+		},
+		{
+			name:        "suffix boundary is respected",
+			redirectURI: "http://notreallyinternalexample.com/callback",
+			want:        false,
+		},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			parsedRedirectURI, err := url.Parse(tt.redirectURI)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, checker(context.Background(), parsedRedirectURI))
+		})
+	}
 }

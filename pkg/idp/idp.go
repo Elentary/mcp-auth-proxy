@@ -24,14 +24,15 @@ import (
 )
 
 type IDPRouter struct {
-	repo        repository.Repository
-	privKey     *rsa.PrivateKey
-	logger      *zap.Logger
-	externalURL string
-	hasher      fosite.Hasher
-	provider    fosite.OAuth2Provider
-	signer      *jwt.DefaultSigner
-	authRouter  *auth.AuthRouter
+	repo                       repository.Repository
+	privKey                    *rsa.PrivateKey
+	logger                     *zap.Logger
+	externalURL                string
+	redirectURLSecurityChecker func(context.Context, *url.URL) bool
+	hasher                     fosite.Hasher
+	provider                   fosite.OAuth2Provider
+	signer                     *jwt.DefaultSigner
+	authRouter                 *auth.AuthRouter
 }
 
 func NewIDPRouter(
@@ -41,12 +42,14 @@ func NewIDPRouter(
 	externalURL string,
 	secret []byte,
 	authRouter *auth.AuthRouter,
+	trustedHTTPRedirectHostSuffixes []string,
 ) (*IDPRouter, error) {
 	hasher := &fosite.BCrypt{
 		Config: &fosite.Config{
 			HashCost: bcrypt.DefaultCost,
 		},
 	}
+	redirectURLSecurityChecker := newRedirectURLSecurityChecker(trustedHTTPRedirectHostSuffixes)
 	config := &fosite.Config{
 		GlobalSecret:                   secret,
 		AccessTokenLifespan:            24 * time.Hour,
@@ -59,18 +62,20 @@ func NewIDPRouter(
 		ScopeStrategy:                  fosite.HierarchicScopeStrategy,
 		MinParameterEntropy:            fosite.MinParameterEntropy,
 		ClientSecretsHasher:            hasher,
+		RedirectSecureChecker:          redirectURLSecurityChecker,
 	}
 	provider, signer := customCompose(config, repo, privKey)
 
 	return &IDPRouter{
-		repo:        repo,
-		privKey:     privKey,
-		logger:      logger,
-		externalURL: externalURL,
-		hasher:      hasher,
-		provider:    provider,
-		signer:      signer,
-		authRouter:  authRouter,
+		repo:                       repo,
+		privKey:                    privKey,
+		logger:                     logger,
+		externalURL:                externalURL,
+		redirectURLSecurityChecker: redirectURLSecurityChecker,
+		hasher:                     hasher,
+		provider:                   provider,
+		signer:                     signer,
+		authRouter:                 authRouter,
 	}, nil
 }
 
@@ -462,6 +467,54 @@ func (a *IDPRouter) handleOauthAuthorizationServer(c *gin.Context) {
 		CodeChallengeMethodsSupported:     []string{"S256"},
 	}
 	c.JSON(200, res)
+}
+
+func newRedirectURLSecurityChecker(trustedHTTPRedirectHostSuffixes []string) func(context.Context, *url.URL) bool {
+	normalizedSuffixes := normalizeHostSuffixes(trustedHTTPRedirectHostSuffixes)
+
+	return func(ctx context.Context, redirectURI *url.URL) bool {
+		if redirectURI == nil {
+			return false
+		}
+		if fosite.IsRedirectURISecure(ctx, redirectURI) {
+			return true
+		}
+		if redirectURI.Scheme != "http" {
+			return false
+		}
+		return isTrustedHTTPRedirectHost(redirectURI.Hostname(), normalizedSuffixes)
+	}
+}
+
+func normalizeHostSuffixes(suffixes []string) []string {
+	normalized := make([]string, 0, len(suffixes))
+	seen := map[string]struct{}{}
+	for _, suffix := range suffixes {
+		suffix = strings.ToLower(strings.TrimSpace(suffix))
+		suffix = strings.Trim(suffix, ".")
+		if suffix == "" {
+			continue
+		}
+		if _, ok := seen[suffix]; ok {
+			continue
+		}
+		seen[suffix] = struct{}{}
+		normalized = append(normalized, suffix)
+	}
+	return normalized
+}
+
+func isTrustedHTTPRedirectHost(hostname string, trustedSuffixes []string) bool {
+	hostname = strings.ToLower(strings.Trim(hostname, "."))
+	if hostname == "" {
+		return false
+	}
+	for _, suffix := range trustedSuffixes {
+		if hostname == suffix || strings.HasSuffix(hostname, "."+suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 type jwk struct {
