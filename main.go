@@ -159,6 +159,7 @@ type proxyRunnerFunc func(
 	noProviderAutoSelect bool,
 	password string,
 	passwordHash string,
+	trustedHTTPRedirectHostSuffixes []string,
 	trustedProxy []string,
 	proxyHeaders []string,
 	proxyBearerToken string,
@@ -211,6 +212,7 @@ func newRootCommand(run proxyRunnerFunc) *cobra.Command {
 	var noProviderAutoSelect bool
 	var password string
 	var passwordHash string
+	var trustedHTTPRedirectHostSuffixes string
 	var proxyBearerToken string
 	var forwardAuthorizationHeader bool
 	var proxyHeaders string
@@ -242,6 +244,7 @@ func newRootCommand(run proxyRunnerFunc) *cobra.Command {
 			}
 
 			trustedProxiesList := splitCSV(trustedProxies)
+			trustedHTTPRedirectHostSuffixesList := splitCSV(trustedHTTPRedirectHostSuffixes)
 			proxyHeadersList := splitCSV(proxyHeaders)
 
 			headerMappingMap := parseHeaderMapping(headerMapping)
@@ -282,6 +285,7 @@ func newRootCommand(run proxyRunnerFunc) *cobra.Command {
 				noProviderAutoSelect,
 				password,
 				passwordHash,
+				trustedHTTPRedirectHostSuffixesList,
 				trustedProxiesList,
 				proxyHeadersList,
 				proxyBearerToken,
@@ -339,6 +343,7 @@ func newRootCommand(run proxyRunnerFunc) *cobra.Command {
 	rootCmd.Flags().BoolVar(&noProviderAutoSelect, "no-provider-auto-select", getEnvBoolWithDefault("NO_PROVIDER_AUTO_SELECT", false), "Disable auto-redirect when only one OAuth/OIDC provider is configured and no password is set")
 	rootCmd.Flags().StringVar(&password, "password", getEnvWithDefault("PASSWORD", ""), "Plain text password for authentication (will be hashed with bcrypt)")
 	rootCmd.Flags().StringVar(&passwordHash, "password-hash", getEnvWithDefault("PASSWORD_HASH", ""), "Bcrypt hash of password for authentication")
+	rootCmd.Flags().StringVar(&trustedHTTPRedirectHostSuffixes, "trusted-http-redirect-host-suffixes", getEnvWithDefault("TRUSTED_HTTP_REDIRECT_HOST_SUFFIXES", ""), "Comma-separated hostname suffixes allowed for non-HTTPS OAuth redirect URIs")
 
 	// Proxy headers configuration
 	rootCmd.Flags().StringVar(&proxyBearerToken, "proxy-bearer-token", getEnvWithDefault("PROXY_BEARER_TOKEN", ""), "Bearer token to add to Authorization header when proxying requests")
